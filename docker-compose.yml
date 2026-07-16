@@ -1,0 +1,65 @@
+# Compose de DÉVELOPPEMENT LOCAL uniquement — ne jamais réutiliser tel quel en
+# staging/production :
+#   - `backend.environment.DEBUG=true` active /docs et l'écho SQL (voir core/settings.py)
+#   - `db` utilise des identifiants par défaut (postgres/postgres)
+# Un déploiement staging/prod doit surcharger ces valeurs via un fichier compose
+# dédié (ex. docker-compose.prod.yml) ou les variables d'environnement du déploiement.
+#
+# SÉCURITÉ — taille d'upload CSV (MAX_UPLOAD_SIZE_BYTES, voir backend/.env.example) :
+# le contrôle applicatif dans `api/imports.py` (header Content-Length) est une
+# vérification best-effort, pas une garantie — un client peut l'omettre ou mentir, et
+# FastAPI/python-multipart aura de toute façon déjà bufferisé le fichier entier en
+# mémoire avant que ce contrôle ne s'exécute. Il n'existe donc PAS de véritable
+# limite de taille tant qu'aucune limite n'est imposée en amont de l'application.
+# Derrière un reverse proxy en production, configurer explicitement une limite de
+# taille de requête (ex. `client_max_body_size` sur nginx, équivalent sur Traefik/
+# autre) cohérente avec MAX_UPLOAD_SIZE_BYTES — audit de sécurité du 2026-07-16.
+services:
+  backend:
+    build:
+      context: ./backend
+      target: builder
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/reach_my_goals
+      - DEBUG=true
+    env_file: ./backend/.env
+    depends_on:
+      db:
+        condition: service_healthy
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  frontend:
+    build:
+      context: ./frontend
+      target: deps
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    environment:
+      - API_URL=http://backend:8000
+    command: pnpm dev
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: reach_my_goals
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
