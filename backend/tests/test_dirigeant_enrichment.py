@@ -1,11 +1,15 @@
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
 import httpx
 from httpx import AsyncClient
 
+from app.domain.enums.import_status import ImportStatus
 from app.models.dirigeant import Dirigeant
+from app.models.enrichment_job import EnrichmentJob
 from app.models.entreprise import Entreprise
 from app.models.user import User
+from app.services import dirigeant_enrichment_service
 
 
 def _gouv_response(dirigeants: list[dict]) -> httpx.Response:
@@ -144,3 +148,40 @@ async def test_bulk_enrichment_with_no_eligible_entreprises_completes_immediatel
     assert job["status"] == "done"
     assert job["success_count"] == 0
     assert job["error_count"] == 0
+
+
+async def test_background_enrichment_marks_job_failed_on_unexpected_exception(db, user: User):
+    # NFR-007 : même garantie que pour l'import CSV — pas de blocage en "processing"
+    # sur une exception inattendue (les échecs par entreprise via EnrichmentApiError
+    # sont déjà gérés à l'intérieur et ne doivent pas déclencher ce chemin).
+    entreprise = Entreprise(nom="Test", siren_siret="333333333", owner_id=user.id)
+    db.add(entreprise)
+    await db.commit()
+    await db.refresh(entreprise)
+
+    job = EnrichmentJob(total_entreprises=1, created_by_id=user.id)
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+
+    @asynccontextmanager
+    async def fake_session_factory():
+        yield db
+
+    with (
+        patch(
+            "app.services.dirigeant_enrichment_service.async_session_factory",
+            fake_session_factory,
+        ),
+        patch(
+            "app.services.dirigeant_enrichment_service.refresh_dirigeants",
+            side_effect=RuntimeError("panne inattendue"),
+        ),
+    ):
+        await dirigeant_enrichment_service._process_enrichment_job_in_background(
+            job.id, [entreprise.id]
+        )
+
+    await db.refresh(job)
+    assert job.status == ImportStatus.FAILED
+    assert job.finished_at is not None

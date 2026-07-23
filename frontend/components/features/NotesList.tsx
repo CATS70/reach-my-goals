@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useAuth } from "@/lib/auth-context"
+import { ApiError } from "@/lib/api"
 import { UserRole, type Note, type TargetType } from "@/lib/types"
 import { Button } from "@/components/ui/Button"
 import { TextAreaField } from "@/components/ui/Field"
@@ -31,15 +32,21 @@ export function NotesList({ notes, targetType, targetId, onChange }: Props) {
   const [creating, setCreating] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editContenu, setEditContenu] = useState("")
+  const [error, setError] = useState<string | null>(null)
 
   function canEdit(note: Note): boolean {
     return user !== null && (user.id === note.created_by_id || user.role === UserRole.ADMIN)
+  }
+
+  function describeError(err: unknown, fallback: string): string {
+    return err instanceof ApiError ? err.message : fallback
   }
 
   async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!newContenu.trim()) return
     setCreating(true)
+    setError(null)
     try {
       const created = await fetcher<Note>(`/${TARGET_ROUTE[targetType]}/${targetId}/notes`, {
         method: "POST",
@@ -47,6 +54,8 @@ export function NotesList({ notes, targetType, targetId, onChange }: Props) {
       })
       onChange([created, ...notes])
       setNewContenu("")
+    } catch (err) {
+      setError(describeError(err, "L'ajout de la note a échoué."))
     } finally {
       setCreating(false)
     }
@@ -55,22 +64,33 @@ export function NotesList({ notes, targetType, targetId, onChange }: Props) {
   function startEdit(note: Note) {
     setEditingId(note.id)
     setEditContenu(note.contenu)
+    setError(null)
   }
 
   async function handleUpdate(noteId: number) {
     if (!editContenu.trim()) return
-    const updated = await fetcher<Note>(`/notes/${noteId}`, {
-      method: "PATCH",
-      body: { contenu: editContenu },
-    })
-    onChange(notes.map((n) => (n.id === noteId ? updated : n)))
-    setEditingId(null)
+    setError(null)
+    try {
+      const updated = await fetcher<Note>(`/notes/${noteId}`, {
+        method: "PATCH",
+        body: { contenu: editContenu },
+      })
+      onChange(notes.map((n) => (n.id === noteId ? updated : n)))
+      setEditingId(null)
+    } catch (err) {
+      setError(describeError(err, "La modification de la note a échoué."))
+    }
   }
 
   async function handleDelete(noteId: number) {
     if (!window.confirm("Supprimer cette note ?")) return
-    await fetcher(`/notes/${noteId}`, { method: "DELETE" })
-    onChange(notes.filter((n) => n.id !== noteId))
+    setError(null)
+    try {
+      await fetcher(`/notes/${noteId}`, { method: "DELETE" })
+      onChange(notes.filter((n) => n.id !== noteId))
+    } catch (err) {
+      setError(describeError(err, "La suppression de la note a échoué."))
+    }
   }
 
   return (
@@ -89,6 +109,8 @@ export function NotesList({ notes, targetType, targetId, onChange }: Props) {
           </Button>
         </div>
       </form>
+
+      {error && <p className="alert-error">{error}</p>}
 
       {notes.length === 0 ? (
         <p className="text-sm text-gray-500">Aucune note pour l’instant.</p>

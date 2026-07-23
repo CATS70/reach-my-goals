@@ -15,7 +15,9 @@ from app.api import (
     extension,
     health,
     imports,
+    listes,
     notes,
+    notifications,
     objectifs,
     taches,
     users,
@@ -77,5 +79,7 @@ app.include_router(notes.router)
 app.include_router(extension.router)
 app.include_router(taches.router)
 app.include_router(objectifs.router)
+app.include_router(listes.router)
 app.include_router(dashboard.router)
 app.include_router(imports.router)
+app.include_router(notifications.router)

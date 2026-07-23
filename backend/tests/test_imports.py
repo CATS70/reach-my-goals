@@ -1,9 +1,14 @@
 import json
+from contextlib import asynccontextmanager
+from unittest.mock import MagicMock, patch
 
 from httpx import AsyncClient
 
+from app.domain.enums.import_status import ImportStatus
 from app.models.entreprise import Entreprise
+from app.models.import_job import ImportJob
 from app.models.user import User
+from app.services import csv_import_service
 
 
 def _csv_bytes(content: str) -> bytes:
@@ -78,3 +83,32 @@ async def test_modele_import_is_reusable_across_users(
 
     listed = await client.get("/imports/modeles", headers=admin_headers)
     assert any(m["nom"] == "Export standard" for m in listed.json())
+
+
+async def test_background_import_marks_job_failed_on_unexpected_exception(db, user: User):
+    # NFR-007 : une exception inattendue pendant le traitement de fond ne doit jamais
+    # laisser le job bloqué en "processing" indéfiniment (statut neutre masquant un
+    # échec total) — il doit atteindre l'état terminal "failed".
+    job = ImportJob(delimiter=";", column_mapping={"a": "nom"}, created_by_id=user.id)
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+
+    @asynccontextmanager
+    async def fake_session_factory():
+        yield db
+
+    with (
+        patch("app.services.csv_import_service.async_session_factory", fake_session_factory),
+        patch(
+            "app.services.csv_import_service.parse_csv_rows",
+            side_effect=RuntimeError("panne inattendue"),
+        ),
+    ):
+        await csv_import_service._process_import_in_background(
+            job.id, MagicMock(), {"a": "nom"}, ";", user.id
+        )
+
+    await db.refresh(job)
+    assert job.status == ImportStatus.FAILED
+    assert job.finished_at is not None

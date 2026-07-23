@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useAuth } from "@/lib/auth-context"
+import { ApiError } from "@/lib/api"
 import { UserRole, type Dashboard } from "@/lib/types"
 import { DashboardWidget } from "@/components/features/DashboardWidget"
 import { EntrepriseBreakdownWidget } from "@/components/features/EntrepriseBreakdownWidget"
@@ -10,10 +11,20 @@ export default function DashboardPage() {
   const { user, fetcher } = useAuth()
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
   const [allUsers, setAllUsers] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetcher<Dashboard>(`/dashboard/?all_users=${allUsers}`).then(setDashboard).catch(() => undefined)
+    fetcher<Dashboard>(`/dashboard/?all_users=${allUsers}`)
+      .then((result) => {
+        setDashboard(result)
+        setLoadError(null)
+      })
+      .catch((err) =>
+        setLoadError(err instanceof ApiError ? err.message : "Impossible de charger le tableau de bord.")
+      )
   }, [fetcher, allUsers])
+
+  if (loadError) return <p className="alert-error">{loadError}</p>
 
   if (!dashboard) return <p className="text-sm text-gray-500">Chargement…</p>
 

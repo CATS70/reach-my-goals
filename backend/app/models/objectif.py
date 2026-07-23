@@ -9,6 +9,7 @@ from app.domain.enums.statut import Statut
 from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
+    from app.models.liste import Liste
     from app.models.tache import Tache
 
 
@@ -24,3 +25,4 @@ class Objectif(Base, TimestampMixin):
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
 
     taches: Mapped[list["Tache"]] = relationship(back_populates="objectif")
+    listes: Mapped[list["Liste"]] = relationship(back_populates="objectif")

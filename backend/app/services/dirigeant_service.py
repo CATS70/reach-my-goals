@@ -9,6 +9,7 @@ from app.domain.enums.target_type import TargetType
 from app.domain.enums.user_role import UserRole
 from app.models.dirigeant import Dirigeant
 from app.models.entreprise import Entreprise
+from app.models.liste_item import ListeItem
 from app.models.note import Note
 from app.models.user import User
 from app.schemas.dirigeant import (
@@ -179,9 +180,15 @@ async def get_dirigeant_or_404(db: AsyncSession, dirigeant_id: int) -> Dirigeant
 
 
 async def delete_dirigeant(db: AsyncSession, dirigeant: Dirigeant) -> None:
-    """Supprime un dirigeant et ses notes associées."""
+    """Supprime un dirigeant, ses notes associées et les éléments de liste (FR-069)
+    qui le référencent."""
     await db.execute(
         delete(Note).where(Note.cible_type == TargetType.DIRIGEANT, Note.cible_id == dirigeant.id)
+    )
+    await db.execute(
+        delete(ListeItem).where(
+            ListeItem.cible_type == TargetType.DIRIGEANT, ListeItem.cible_id == dirigeant.id
+        )
     )
     await db.delete(dirigeant)
     await db.commit()

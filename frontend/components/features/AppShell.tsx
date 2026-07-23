@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { useEffect } from "react"
 import { useAuth } from "@/lib/auth-context"
 import { UserRole } from "@/lib/types"
+import { NotificationBell } from "@/components/features/NotificationBell"
 
 const NAV_LINKS = [
   { href: "/", label: "Tableau de bord" },
@@ -12,6 +13,7 @@ const NAV_LINKS = [
   { href: "/dirigeants", label: "Dirigeants" },
   { href: "/taches", label: "Tâches" },
   { href: "/objectifs", label: "Objectifs" },
+  { href: "/listes", label: "Listes" },
 ] as const
 
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -38,7 +40,10 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   return (
     <div className="flex min-h-screen">
       <aside className="flex w-60 shrink-0 flex-col bg-slate-900 text-slate-100">
-        <div className="px-4 py-5 text-lg font-bold">Reach My Goals</div>
+        <div className="flex items-center justify-between px-4 py-5">
+          <span className="text-lg font-bold">Reach My Goals</span>
+          <NotificationBell />
+        </div>
         <nav className="flex-1 space-y-1 px-2">
           {NAV_LINKS.map((link) => (
             <Link

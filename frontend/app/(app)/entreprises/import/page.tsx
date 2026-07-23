@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useAuth } from "@/lib/auth-context"
+import { ApiError } from "@/lib/api"
 import type { ImportJob, ImportRowError, ModeleImport } from "@/lib/types"
 import { Button } from "@/components/ui/Button"
 import { SelectField, TextField } from "@/components/ui/Field"
@@ -33,9 +34,20 @@ export default function ImportEntreprisesPage() {
   const [errors, setErrors] = useState<ImportRowError[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [modelesError, setModelesError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetcher<ModeleImport[]>("/imports/modeles").then(setModeles).catch(() => undefined)
+    fetcher<ModeleImport[]>("/imports/modeles")
+      .then((result) => {
+        setModeles(result)
+        setModelesError(null)
+      })
+      .catch((err) =>
+        setModelesError(
+          err instanceof ApiError ? err.message : "Impossible de charger les modèles de mapping existants."
+        )
+      )
   }, [fetcher])
 
   async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -83,6 +95,8 @@ export default function ImportEntreprisesPage() {
     event.preventDefault()
     if (!file) return
     setSubmitting(true)
+    setSubmitError(null)
+    setJob(null)
     try {
       const finalMapping = Object.fromEntries(
         Object.entries(mapping).filter(([, target]) => target !== ""),
@@ -106,6 +120,10 @@ export default function ImportEntreprisesPage() {
       })
       setJob(result)
       setErrors(await fetcher<ImportRowError[]>(`/imports/entreprises/${result.id}/errors`))
+    } catch (err) {
+      setSubmitError(
+        err instanceof ApiError ? err.message : "L'import a échoué (problème réseau ou serveur).",
+      )
     } finally {
       setSubmitting(false)
     }
@@ -133,6 +151,7 @@ export default function ImportEntreprisesPage() {
           />
         </div>
         {fileError && <p className="alert-error">{fileError}</p>}
+        {modelesError && <p className="alert-error">{modelesError}</p>}
 
         {columns.length > 0 && (
           <div className="flex flex-col gap-3">
@@ -210,12 +229,25 @@ export default function ImportEntreprisesPage() {
         )}
       </form>
 
+      {submitError && <p className="alert-error">{submitError}</p>}
+
       {job && (
         <section className="card flex flex-col gap-3">
           <h2 className="text-lg font-semibold">Rapport d’import</h2>
-          <p className="text-sm">
-            {job.success_count} importée(s) / {job.error_count} rejetée(s) sur {job.total_rows} ligne(s).
-          </p>
+          {job.success_count === 0 && job.total_rows > 0 ? (
+            <p className="alert-error">
+              Échec complet : 0 ligne importée sur {job.total_rows} — voir le détail ci-dessous.
+            </p>
+          ) : job.error_count > 0 ? (
+            <p className="alert-error">
+              {job.success_count} importée(s) / {job.error_count} rejetée(s) sur {job.total_rows}{" "}
+              ligne(s) — voir le détail ci-dessous.
+            </p>
+          ) : (
+            <p className="text-sm">
+              {job.success_count} importée(s) / {job.error_count} rejetée(s) sur {job.total_rows} ligne(s).
+            </p>
+          )}
           {errors.length > 0 ? (
             <table className="table-base">
               <thead>

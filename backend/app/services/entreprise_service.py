@@ -13,6 +13,7 @@ from app.domain.enums.target_type import TargetType
 from app.domain.enums.user_role import UserRole
 from app.models.dirigeant import Dirigeant
 from app.models.entreprise import Entreprise
+from app.models.liste_item import ListeItem
 from app.models.note import Note
 from app.models.tache import Tache
 from app.models.user import User
@@ -30,6 +31,12 @@ _SORT_COLUMNS = {
     "activite": Entreprise.activite,
     "code_naf": Entreprise.code_naf,
     "created_at": Entreprise.created_at,
+    # id : seule colonne garantie sans doublon — permet à un appelant qui a besoin
+    # d'énumérer tous les résultats sans trou ni répétition (ex. "Tout sélectionner"
+    # avant transfert de propriété) de paginer de façon déterministe, plutôt que de
+    # trier par une colonne pouvant contenir de nombreuses valeurs égales (ex.
+    # created_at identique pour tout un lot d'import CSV).
+    "id": Entreprise.id,
 }
 
 
@@ -200,7 +207,8 @@ def build_entreprises_csv(
 
 
 async def delete_entreprise(db: AsyncSession, entreprise: Entreprise) -> None:
-    """Supprime l'entreprise et ses données liées : dirigeants, notes, tâches rattachées."""
+    """Supprime l'entreprise et ses données liées : dirigeants, notes, tâches rattachées,
+    éléments de liste (FR-069) référençant l'entreprise ou l'un de ses dirigeants."""
     dirigeant_ids = list(
         (await db.execute(select(Dirigeant.id).where(Dirigeant.entreprise_id == entreprise.id)))
         .scalars()
@@ -212,9 +220,19 @@ async def delete_entreprise(db: AsyncSession, entreprise: Entreprise) -> None:
                 Note.cible_type == TargetType.DIRIGEANT, Note.cible_id.in_(dirigeant_ids)
             )
         )
+        await db.execute(
+            delete(ListeItem).where(
+                ListeItem.cible_type == TargetType.DIRIGEANT, ListeItem.cible_id.in_(dirigeant_ids)
+            )
+        )
         await db.execute(delete(Dirigeant).where(Dirigeant.entreprise_id == entreprise.id))
     await db.execute(
         delete(Note).where(Note.cible_type == TargetType.ENTREPRISE, Note.cible_id == entreprise.id)
+    )
+    await db.execute(
+        delete(ListeItem).where(
+            ListeItem.cible_type == TargetType.ENTREPRISE, ListeItem.cible_id == entreprise.id
+        )
     )
     await db.execute(
         update(Tache).where(Tache.entreprise_id == entreprise.id).values(entreprise_id=None)

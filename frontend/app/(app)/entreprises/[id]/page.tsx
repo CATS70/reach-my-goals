@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { ApiError } from "@/lib/api"
 import { sendContextTokenToExtension } from "@/lib/chrome-extension"
-import type { ContextTokenResponse, Dirigeant, Entreprise, Note, Tache } from "@/lib/types"
+import { TargetType, type ContextTokenResponse, type Dirigeant, type Entreprise, type Note, type Tache } from "@/lib/types"
 import { TRANCHES_EFFECTIF } from "@/lib/tranche-effectif"
 import { Button } from "@/components/ui/Button"
 import { SelectField, TextField } from "@/components/ui/Field"
 import { NotesList } from "@/components/features/NotesList"
 import { StatusBadge } from "@/components/ui/StatusBadge"
+import { ListePickerModal } from "@/components/features/ListePickerModal"
 
 type FormState = {
   nom: string
@@ -57,6 +58,12 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
   const [validationError, setValidationError] = useState<string | null>(null)
   const [showDirigeantForm, setShowDirigeantForm] = useState(false)
   const [dirigeantForm, setDirigeantForm] = useState({ nom: "", fonction: "", telephone: "", email: "" })
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [addDirigeantError, setAddDirigeantError] = useState<string | null>(null)
+  const [extensionError, setExtensionError] = useState<string | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [addedToListe, setAddedToListe] = useState<string | null>(null)
 
   useEffect(() => {
     if (isNew) return
@@ -87,6 +94,7 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
         setTaches(tachesData)
       } catch (err) {
         if (err instanceof ApiError && err.status === 403) setAccessDenied(true)
+        else setLoadError(err instanceof ApiError ? err.message : "Impossible de charger la fiche entreprise.")
       }
     }
     loadAll(id)
@@ -125,8 +133,13 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
 
   async function handleDelete() {
     if (!window.confirm(`Supprimer l'entreprise "${entreprise?.nom}" et toutes ses données liées ?`)) return
-    await fetcher(`/entreprises/${id}`, { method: "DELETE" })
-    router.push("/entreprises")
+    setDeleteError(null)
+    try {
+      await fetcher(`/entreprises/${id}`, { method: "DELETE" })
+      router.push("/entreprises")
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : "La suppression a échoué.")
+    }
   }
 
   async function handleRefreshDirigeants() {
@@ -148,27 +161,37 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
 
   async function handleAddDirigeant(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const created = await fetcher<Dirigeant>(`/entreprises/${id}/dirigeants`, {
-      method: "POST",
-      body: {
-        nom: dirigeantForm.nom,
-        fonction: dirigeantForm.fonction || null,
-        telephone: dirigeantForm.telephone || null,
-        email: dirigeantForm.email || null,
-      },
-    })
-    setDirigeants((prev) => [...prev, created])
-    setShowDirigeantForm(false)
-    setDirigeantForm({ nom: "", fonction: "", telephone: "", email: "" })
+    setAddDirigeantError(null)
+    try {
+      const created = await fetcher<Dirigeant>(`/entreprises/${id}/dirigeants`, {
+        method: "POST",
+        body: {
+          nom: dirigeantForm.nom,
+          fonction: dirigeantForm.fonction || null,
+          telephone: dirigeantForm.telephone || null,
+          email: dirigeantForm.email || null,
+        },
+      })
+      setDirigeants((prev) => [...prev, created])
+      setShowDirigeantForm(false)
+      setDirigeantForm({ nom: "", fonction: "", telephone: "", email: "" })
+    } catch (err) {
+      setAddDirigeantError(err instanceof ApiError ? err.message : "L'ajout du dirigeant a échoué.")
+    }
   }
 
   async function handleFetchSupplementaryInfo() {
-    const { token } = await fetcher<ContextTokenResponse>("/extension/context-token", {
-      method: "POST",
-      body: { target_type: "entreprise", target_id: Number(id) },
-    })
-    sendContextTokenToExtension(token)
-    window.open(`https://www.google.com/search?q=${encodeURIComponent(form.nom + " " + form.siren_siret)}`, "_blank")
+    setExtensionError(null)
+    try {
+      const { token } = await fetcher<ContextTokenResponse>("/extension/context-token", {
+        method: "POST",
+        body: { target_type: "entreprise", target_id: Number(id) },
+      })
+      sendContextTokenToExtension(token)
+      window.open(`https://www.google.com/search?q=${encodeURIComponent(form.nom + " " + form.siren_siret)}`, "_blank")
+    } catch (err) {
+      setExtensionError(err instanceof ApiError ? err.message : "Impossible de générer le lien vers l'extension.")
+    }
   }
 
   if (accessDenied) {
@@ -177,14 +200,22 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
 
   return (
     <div className="flex flex-col gap-6">
+      {loadError && <p className="alert-error">{loadError}</p>}
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{isNew ? "Nouvelle entreprise" : entreprise?.nom ?? "…"}</h1>
         {!isNew && (
-          <Button variant="danger" onClick={handleDelete}>
-            Supprimer
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => { setAddedToListe(null); setPickerOpen(true) }}>
+              Ajouter à une liste
+            </Button>
+            <Button variant="danger" onClick={handleDelete}>
+              Supprimer
+            </Button>
+          </div>
         )}
       </div>
+      {deleteError && <p className="alert-error">{deleteError}</p>}
+      {addedToListe && <p className="alert-success">Ajouté à la liste «&nbsp;{addedToListe}&nbsp;».</p>}
 
       <form onSubmit={handleSubmit} className="card grid max-w-xl grid-cols-2 gap-4">
         <TextField
@@ -278,6 +309,7 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
               </Button>
             </div>
             {enrichError && <p className="alert-error">{enrichError}</p>}
+            {addDirigeantError && <p className="alert-error">{addDirigeantError}</p>}
 
             {showDirigeantForm && (
               <form onSubmit={handleAddDirigeant} className="card grid max-w-md grid-cols-2 gap-3">
@@ -333,6 +365,7 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
                 Récupérer des informations supplémentaires
               </Button>
             </div>
+            {extensionError && <p className="alert-error">{extensionError}</p>}
             <NotesList
               notes={notes}
               targetType="entreprise"
@@ -353,6 +386,18 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
             </ul>
           </section>
         </>
+      )}
+
+      {pickerOpen && (
+        <ListePickerModal
+          cibleType={TargetType.ENTREPRISE}
+          cibleId={Number(id)}
+          onClose={() => setPickerOpen(false)}
+          onAdded={(nomListe) => {
+            setAddedToListe(nomListe)
+            setPickerOpen(false)
+          }}
+        />
       )}
     </div>
   )

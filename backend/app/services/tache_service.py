@@ -1,5 +1,3 @@
-from typing import Any
-
 from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,17 +5,24 @@ from app.core.exceptions import NotFoundError
 from app.domain.enums.priorite import Priorite
 from app.domain.enums.statut import Statut
 from app.domain.enums.user_role import UserRole
+from app.models.entreprise import Entreprise
+from app.models.objectif import Objectif
 from app.models.tache import Tache
 from app.models.user import User
 from app.schemas.pagination import PaginatedResponse, PaginationParams
-from app.schemas.tache import TacheCreate, TacheUpdate
+from app.schemas.tache import TacheCreate, TacheListItem, TacheResponse, TacheUpdate
 
 _SORT_COLUMNS = {
     "titre": Tache.titre,
     "statut": Tache.statut,
     "priorite": Tache.priorite,
     "date_echeance": Tache.date_echeance,
+    "entreprise_nom": Entreprise.nom,
+    "objectif_titre": Objectif.titre,
     "created_at": Tache.created_at,
+    # id : seule colonne garantie sans doublon, pour une pagination déterministe
+    # (ex. "Tout sélectionner" avant transfert de propriété) — voir entreprise_service.
+    "id": Tache.id,
 }
 
 
@@ -46,12 +51,19 @@ async def list_taches(
     priorite: Priorite | None = None,
     objectif_id: int | None = None,
     entreprise_id: int | None = None,
-) -> "PaginatedResponse[Any]":
+) -> "PaginatedResponse[TacheListItem]":
     """Liste paginée/triable/filtrée des tâches (FR-035, FR-036).
 
-    Restreinte aux tâches de `current_user` sauf pour un Admin.
+    Restreinte aux tâches de `current_user` sauf pour un Admin. Jointures externes (LEFT
+    JOIN) sur entreprise/objectif pour exposer leur nom dans la vue liste — entreprise_id et
+    objectif_id sont optionnels (rattachement facultatif, FR-018/FR-019), une jointure interne
+    exclurait à tort les tâches sans rattachement.
     """
-    base = select(Tache)
+    base = (
+        select(Tache, Entreprise.nom, Objectif.titre)
+        .outerjoin(Entreprise, Tache.entreprise_id == Entreprise.id)
+        .outerjoin(Objectif, Tache.objectif_id == Objectif.id)
+    )
     count_base = select(func.count()).select_from(Tache)
     if current_user.role != UserRole.ADMIN:
         base = base.where(Tache.owner_id == current_user.id)
@@ -73,11 +85,17 @@ async def list_taches(
     order = asc(col) if pagination.sort_order == "asc" else desc(col)
 
     total = await db.scalar(count_base) or 0
-    items = list(
-        (await db.execute(base.order_by(order).offset(pagination.offset).limit(pagination.limit)))
-        .scalars()
-        .all()
-    )
+    rows = (
+        await db.execute(base.order_by(order).offset(pagination.offset).limit(pagination.limit))
+    ).all()
+    items = [
+        TacheListItem(
+            **TacheResponse.model_validate(tache).model_dump(),
+            entreprise_nom=entreprise_nom,
+            objectif_titre=objectif_titre,
+        )
+        for tache, entreprise_nom, objectif_titre in rows
+    ]
     return PaginatedResponse.create(items, total, pagination.page, pagination.size)
 
 

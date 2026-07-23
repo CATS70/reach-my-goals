@@ -1,8 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { ApiError } from "@/lib/api"
+import { useUrlUpdate } from "@/lib/useUrlListState"
 import { Priorite, Statut, type Objectif, type PaginatedResponse } from "@/lib/types"
 import { Button } from "@/components/ui/Button"
 import { SelectField, TextField } from "@/components/ui/Field"
@@ -33,14 +36,25 @@ const EMPTY_FORM = {
 
 export default function ObjectifsPage() {
   const { fetcher } = useAuth()
+  const searchParams = useSearchParams()
+  const update = useUrlUpdate()
   const [data, setData] = useState<PaginatedResponse<Objectif> | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
-  const [page, setPage] = useState(1)
-  const [sortBy, setSortBy] = useState("created_at")
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc")
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const load = useCallback(() => {
+  // Source de vérité = URL (voir useUrlListState) : un retour navigateur depuis une
+  // fiche objectif retrouve la liste dans son dernier état trié.
+  const pageParam = Number(searchParams.get("page"))
+  const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1
+  const sortBy = searchParams.get("sort_by") ?? "titre"
+  const sortOrder = searchParams.get("sort_order") === "desc" ? "desc" : "asc"
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  // Fonction volontairement non mémoïsée : ses dépendances sont dérivées de l'URL à
+  // chaque rendu, incompatibles avec la mémoïsation manuelle (voir entreprises/page.tsx).
+  function load() {
     const params = new URLSearchParams({
       page: String(page),
       size: "20",
@@ -48,35 +62,42 @@ export default function ObjectifsPage() {
       sort_order: sortOrder,
     })
     fetcher<PaginatedResponse<Objectif>>(`/objectifs/?${params.toString()}`)
-      .then(setData)
-      .catch(() => undefined)
-  }, [fetcher, page, sortBy, sortOrder])
+      .then((result) => {
+        setData(result)
+        setLoadError(null)
+      })
+      .catch((err) => setLoadError(err instanceof ApiError ? err.message : "Impossible de charger les objectifs."))
+  }
 
   useEffect(() => {
     load()
-  }, [load])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher, page, sortBy, sortOrder])
 
   function handleSort(field: string, order: "asc" | "desc") {
-    setSortBy(field)
-    setSortOrder(order)
-    setPage(1)
+    update({ sort_by: field, sort_order: order, page: null })
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    await fetcher("/objectifs/", {
-      method: "POST",
-      body: {
-        titre: form.titre,
-        description: form.description || null,
-        statut: form.statut,
-        priorite: form.priorite,
-        date_cible: form.date_cible || null,
-      },
-    })
-    setForm(EMPTY_FORM)
-    setShowForm(false)
-    load()
+    setSubmitError(null)
+    try {
+      await fetcher("/objectifs/", {
+        method: "POST",
+        body: {
+          titre: form.titre,
+          description: form.description || null,
+          statut: form.statut,
+          priorite: form.priorite,
+          date_cible: form.date_cible || null,
+        },
+      })
+      setForm(EMPTY_FORM)
+      setShowForm(false)
+      load()
+    } catch (err) {
+      setSubmitError(err instanceof ApiError ? err.message : "La création a échoué.")
+    }
   }
 
   return (
@@ -96,9 +117,13 @@ export default function ObjectifsPage() {
           <SelectField id="priorite" label="Priorité" value={form.priorite} onChange={(e) => setForm({ ...form, priorite: e.target.value as Priorite })}>
             {Object.values(Priorite).map((p) => <option key={p} value={p}>{PRIORITE_LABELS[p]}</option>)}
           </SelectField>
+          {submitError && <p className="alert-error col-span-2">{submitError}</p>}
           <div className="col-span-2"><Button type="submit">Créer</Button></div>
         </form>
       )}
+
+      {loadError && <p className="alert-error">{loadError}</p>}
+      {deleteError && <p className="alert-error">{deleteError}</p>}
 
       <div className="card overflow-x-auto">
         <table className="table-base">
@@ -121,8 +146,13 @@ export default function ObjectifsPage() {
                 <td>
                   <Button variant="danger" onClick={async () => {
                     if (!window.confirm(`Supprimer l'objectif "${o.titre}" ?`)) return
-                    await fetcher(`/objectifs/${o.id}`, { method: "DELETE" })
-                    load()
+                    setDeleteError(null)
+                    try {
+                      await fetcher(`/objectifs/${o.id}`, { method: "DELETE" })
+                      load()
+                    } catch (err) {
+                      setDeleteError(err instanceof ApiError ? err.message : "La suppression a échoué.")
+                    }
                   }}>Supprimer</Button>
                 </td>
               </tr>
@@ -134,7 +164,7 @@ export default function ObjectifsPage() {
         </table>
       </div>
 
-      {data && <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />}
+      {data && <Pagination page={data.page} pages={data.pages} total={data.total} onPage={(p) => update({ page: String(p) })} />}
     </div>
   )
 }

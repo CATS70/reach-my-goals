@@ -94,6 +94,19 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 ### Pagination et tri
 - FR-035: Le système DOIT paginer les listes d'entreprises, de tâches et d'objectifs avec une taille de page de 20 éléments par défaut, et fournir le nombre total de pages.
 - FR-036: Le système DOIT permettre de trier chaque liste par n'importe quelle colonne affichée, en ordre croissant ou décroissant, via les en-têtes de colonnes cliquables.
+- FR-075: Le système DOIT afficher chaque liste triable (entreprises, dirigeants, tâches, objectifs, listes), à l'ouverture de l'écran et avant toute action de tri explicite de l'utilisateur, triée par ordre alphabétique croissant sur sa colonne de nom/titre (nom pour entreprises/dirigeants/listes, titre pour tâches/objectifs).
+
+### Listes d'entreprises et de dirigeants
+- FR-065: Le système DOIT permettre de créer une liste nommée pouvant contenir des entreprises et/ou des dirigeants.
+- FR-066: Le système DOIT permettre de rattacher une liste à au plus un objectif (rattachement optionnel).
+- FR-067: Le système DOIT permettre d'ajouter une entreprise à une liste depuis sa fiche entreprise, et un dirigeant à une liste depuis sa fiche dirigeant.
+- FR-068: Le système DOIT, lors de l'ajout d'un élément à une liste, proposer un écran de sélection de la liste cible parmi les listes existantes, avec la possibilité d'en créer une nouvelle directement depuis cet écran.
+- FR-069: Le système DOIT rejeter l'ajout d'un élément (entreprise ou dirigeant) déjà présent dans la liste ciblée, avec un message explicite, sans créer de doublon.
+- FR-070: Le système DOIT permettre de dupliquer une liste existante : la copie contient les mêmes éléments, un nom dérivé automatiquement (ex. "Copie de <nom>"), et est rattachée à l'objectif choisi par l'utilisateur au moment de la duplication (éventuellement différent de l'original) ; la liste d'origine reste inchangée.
+- FR-071: Le système DOIT permettre de retirer un élément d'une liste, ainsi que de renommer ou supprimer une liste.
+- FR-072: Le système DOIT restreindre l'accès en lecture/écriture à une liste au seul utilisateur propriétaire, sauf pour un Admin (FR-003, FR-004) ; l'ajout d'un élément à une liste requiert également que l'utilisateur ait accès à la fiche entreprise/dirigeant ajoutée.
+- FR-073: Le système DOIT afficher une vue liste des listes (paginée, triable, filtrable par nom et par objectif rattaché) accessible depuis le menu de navigation latéral, ainsi que la liste des listes rattachées sur la fiche objectif correspondante (FR-035, FR-036).
+- FR-074: Le système DOIT afficher, pour chaque élément d'une liste, l'activité de l'entreprise correspondante : l'activité de l'entreprise elle-même si l'élément est une entreprise, ou l'activité de son unique entreprise si l'élément est un dirigeant (colonne dérivée à l'affichage, non stockée sur ListeItem).
 
 ## Exigences non-fonctionnelles
 - NFR-001: Charge — FAIBLE (< 100 utilisateurs simultanés, usage interne d'équipe). Pas de cache ni de file d'attente requis.
@@ -102,6 +115,7 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - NFR-004: Conformité — Conformité standard de sécurisation des données personnelles (chiffrement en transit HTTPS, accès contrôlé par RBAC) ; aucune fonctionnalité RGPD avancée (effacement, export, rétention) n'est requise dans ce périmètre.
 - NFR-005: Disponibilité — Aucun SLA formel exigé ; hébergement laissé au choix de l'équipe technique.
 - NFR-006: Sécurité — Le JWT de contexte de l'extension Chrome est signé côté serveur, expire (8h par défaut, configurable), et ne donne accès qu'à une seule action (attacher du contenu à la fiche qu'il désigne) — privilège minimal, indépendant du JWT de session utilisateur.
+- NFR-007: Fiabilité — Toute opération pouvant échouer (I/O, appel réseau, service tiers, traitement de fond) DOIT être interceptée et son échec rendu visible à l'utilisateur concerné, jamais seulement loggé ou stocké de façon passive/consultable sur demande. Synchrone : erreur explicite dans la réponse (code HTTP + message). Asynchrone/arrière-plan : signal actif obligatoire (notification, badge non-neutre) — un statut neutre ne doit jamais masquer un échec total ou partiel.
 
 ## Utilisateurs et rôles
 - Utilisateur : gère ses propres fiches entreprises/dirigeants/tâches/objectifs, déclenche la récupération de dirigeants et d'informations supplémentaires, importe des entreprises en masse, consulte ses propres tableaux de bord.
@@ -131,6 +145,11 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - AC-021: Given une note créée manuellement par un Utilisateur, When ce même utilisateur modifie ou supprime la note (y compris une note d'origine extension), Then la note est mise à jour ou supprimée avec succès.
 - AC-022: Given une note créée par un autre utilisateur (non Admin), When un utilisateur tente de la modifier ou de la supprimer, Then l'accès est refusé (403).
 - AC-023: Given des dirigeants répartis sur plusieurs entreprises de l'utilisateur, When l'utilisateur consulte la vue liste des dirigeants et trie ou filtre par une colonne (ex. nom de l'entreprise), Then la liste affichée reflète le tri/filtre appliqué, restreinte à ses propres entreprises.
+- AC-024: Given une fiche Entreprise, When l'utilisateur clique sur "Ajouter à une liste" et choisit une liste existante dans l'écran de sélection, Then l'entreprise apparaît dans le contenu de cette liste.
+- AC-025: Given une fiche Dirigeant, When l'utilisateur clique sur "Ajouter à une liste" et crée une nouvelle liste directement depuis l'écran de sélection, Then une liste est créée et le dirigeant y est ajouté.
+- AC-026: Given une liste rattachée à un objectif A et contenant des éléments, When l'utilisateur la duplique vers un objectif B, Then une nouvelle liste contenant les mêmes éléments est créée et rattachée à l'objectif B, sans modifier la liste originale.
+- AC-027: Given une liste contenant déjà une entreprise, When l'utilisateur tente de l'ajouter une seconde fois à la même liste, Then l'ajout est refusé avec un message explicite et aucun doublon n'est créé.
+- AC-028: Given un écran de liste triable (entreprises, dirigeants, tâches, objectifs, listes), When l'utilisateur ouvre l'écran sans avoir cliqué sur un en-tête de colonne, Then les éléments apparaissent triés par ordre alphabétique croissant sur le nom/titre.
 
 ## Edge cases
 - EC-001: Que se passe-t-il si le SIREN/SIRET saisi sur une fiche entreprise n'est pas valide (format incorrect) ? → Le système DOIT rejeter la saisie avec un message de validation avant enregistrement.
@@ -149,6 +168,8 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - EC-014: Que se passe-t-il si un utilisateur non créateur (et non Admin) tente de modifier ou supprimer une note ? → Le système DOIT refuser l'action avec une erreur 403, sans modifier ni supprimer la note (FR-057, FR-058).
 - EC-015: Que se passe-t-il si le créateur d'une note n'a plus accès à la fiche cible (transfert de propriété, FR-005) ? → Le système DOIT refuser la modification/suppression (403) ; seuls le nouveau propriétaire (pour les notes qu'il crée lui-même) ou un Admin peuvent désormais agir sur les notes de cette fiche.
 - EC-016: Que se passe-t-il si `url_source` (contenu envoyé par l'extension) n'est pas une URL http(s) (ex. "javascript:...") ? → Le système DOIT rejeter la requête (422) sans créer de note (protection contre l'injection de script via le lien affiché sur la fiche).
+- EC-017: Que se passe-t-il si l'utilisateur tente d'ajouter à une liste une entreprise ou un dirigeant auquel il n'a pas accès ? → Le système DOIT refuser l'action (403), cohérent avec FR-003 (FR-072).
+- EC-018: Que se passe-t-il si l'objectif rattaché à une liste est supprimé ? → La liste n'est pas supprimée ; son rattachement est simplement retiré (objectif_id à vide), comme pour les tâches (FR-021, FR-071).
 
 ## Critères de succès
 - Un Admin peut créer un compte et transférer la propriété d'entités entre utilisateurs sans intervention technique.
@@ -165,6 +186,7 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - **Tâche** : id, titre, description (optionnel), statut, priorité, date_échéance (optionnel), entreprise_id (FK optionnel), objectif_id (FK optionnel), owner_id (FK Utilisateur).
 - **Objectif** : id, titre, description (optionnel), statut, priorité, date_cible (optionnel), owner_id (FK Utilisateur).
 - **ModèleImport** : id, nom, mapping_colonnes (JSON), délimiteur, créé_par (FK Utilisateur).
+- **Liste** : id, nom, objectif_id (FK optionnel), owner_id (FK Utilisateur). Contient des éléments polymorphes (entreprise ou dirigeant, cible_type/cible_id comme pour Note) ; un même élément ne peut apparaître deux fois dans la même liste (FR-069). L'activité affichée pour chaque élément (FR-074) est dérivée de l'entreprise au moment de l'affichage, jamais stockée sur l'élément — un dirigeant n'ayant qu'une seule entreprise (FK obligatoire sur Dirigeant), cette valeur est toujours unique par élément.
 
 ## Intégrations externes
 - **API tierce d'enrichissement de dirigeants** : service externe consommé, identifié via SIREN/SIRET, URL et clé API en variables d'environnement (fournisseur non figé, choisi par l'équipe technique). Échec → réessai automatique puis message d'erreur, fiche inchangée.
@@ -184,7 +206,10 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 
 ## Configuration environnement
 - Venv Python : `.venv` (à créer)
-- Base de données : nouvelle instance PostgreSQL — host `localhost`, port `5434`, base `reach_my_goals`, utilisateur `postgres`, mot de passe `postgres` (à placer en variable d'environnement, jamais en dur dans le code)
+- Base de données :
+  - **Dev** : instance PostgreSQL **déjà existante**, non provisionnée par ce dépôt — host `localhost`, port `5434`, base `reach_my_goals`, utilisateur `postgres`, mot de passe `postgres`.
+  - **Prod** : **nouvelle** instance PostgreSQL à provisionner, port standard `5432` (host, base et identifiants définis par l'équipe technique selon l'environnement de déploiement).
+  - Dans les deux cas, la connexion est fournie via `DATABASE_URL` en variable d'environnement, jamais en dur dans le code.
 
 ## Checklist qualité
 - [x] Chaque rôle utilisateur est explicitement identifié et confirmé (jamais déduit) — Utilisateur et Admin confirmés en Question 1.

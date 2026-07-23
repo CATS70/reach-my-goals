@@ -91,6 +91,11 @@ export interface Tache {
   owner_id: number
 }
 
+export interface TacheListItem extends Tache {
+  entreprise_nom: string | null
+  objectif_titre: string | null
+}
+
 export interface Objectif {
   id: number
   titre: string
@@ -99,6 +104,28 @@ export interface Objectif {
   priorite: Priorite
   date_cible: string | null
   owner_id: number
+}
+
+export interface Liste {
+  id: number
+  nom: string
+  objectif_id: number | null
+  owner_id: number
+}
+
+export interface ListeListItem extends Liste {
+  objectif_titre: string | null
+  nb_elements: number
+}
+
+export interface ListeItem {
+  id: number
+  liste_id: number
+  cible_type: TargetType
+  cible_id: number
+  cible_nom: string
+  activite: string | null
+  created_at: string
 }
 
 export interface StatutCount {
@@ -177,6 +204,21 @@ export interface EnrichmentJobError {
   entreprise_id: number
   entreprise_nom: string
   reason: string
+}
+
+export interface NotificationItem {
+  type: "import" | "enrichment"
+  id: number
+  status: "pending" | "processing" | "done" | "failed"
+  total: number
+  success_count: number
+  error_count: number
+  created_at: string
+  finished_at: string | null
+}
+
+export interface NotificationSummary {
+  unacknowledged_count: number
 }
 
 export interface TokenResponse {

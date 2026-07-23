@@ -34,3 +34,7 @@ Thumbs.db
 
 # Docker
 *.tar
+
+# Compose local pointant vers la base de données de dev déjà existante
+# (spécifique à la machine — host.docker.internal, ports locaux)
+docker-compose.dev.yml

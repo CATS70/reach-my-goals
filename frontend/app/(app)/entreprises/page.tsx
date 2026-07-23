@@ -1,9 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { ApiError } from "@/lib/api"
+import { useUrlUpdate } from "@/lib/useUrlListState"
 import { type EnrichmentJob, type EnrichmentJobError, type Entreprise, type PaginatedResponse } from "@/lib/types"
 import { TRANCHES_EFFECTIF } from "@/lib/tranche-effectif"
 import { Button } from "@/components/ui/Button"
@@ -37,23 +39,34 @@ function wait(ms: number): Promise<void> {
 export default function EntreprisesPage() {
   const { fetcher } = useAuth()
   const searchParams = useSearchParams()
+  const update = useUrlUpdate()
   const [data, setData] = useState<PaginatedResponse<Entreprise> | null>(null)
-  const [search, setSearch] = useState(() => searchParams.get("q") ?? "")
-  const [filters, setFilters] = useState<TextFilters>(() => ({
-    siren_siret: searchParams.get("siren_siret") ?? "",
-    ville: searchParams.get("ville") ?? "",
-    tranche_effectif:
-      searchParams.get("tranche_effectif_vide") === "true"
-        ? VIDE_SENTINEL
-        : searchParams.get("tranche_effectif") ?? "",
-    activite: searchParams.get("activite") ?? "",
-    code_naf: searchParams.get("code_naf") ?? "",
-    created_at: searchParams.get("created_at") ?? "",
-  }))
-  const [activiteVide, setActiviteVide] = useState(() => searchParams.get("activite_vide") === "true")
-  const [page, setPage] = useState(1)
-  const [sortBy, setSortBy] = useState("created_at")
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc")
+
+  // Source de vérité = URL (voir useUrlListState) : un retour navigateur depuis une
+  // fiche entreprise retrouve donc la liste dans son dernier état trié/filtré (FR-075).
+  const search = searchParams.get("q") ?? ""
+  const trancheEffectifVideParam = searchParams.get("tranche_effectif_vide") === "true"
+  const sirenSiret = searchParams.get("siren_siret") ?? ""
+  const ville = searchParams.get("ville") ?? ""
+  const trancheEffectif = trancheEffectifVideParam ? VIDE_SENTINEL : searchParams.get("tranche_effectif") ?? ""
+  const activiteText = searchParams.get("activite") ?? ""
+  const activiteVide = searchParams.get("activite_vide") === "true"
+  const codeNaf = searchParams.get("code_naf") ?? ""
+  const createdAt = searchParams.get("created_at") ?? ""
+  const pageParam = Number(searchParams.get("page"))
+  const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1
+  const sortBy = searchParams.get("sort_by") ?? "nom"
+  const sortOrder = searchParams.get("sort_order") === "desc" ? "desc" : "asc"
+
+  const filters: TextFilters = {
+    siren_siret: sirenSiret,
+    ville,
+    tranche_effectif: trancheEffectif,
+    activite: activiteText,
+    code_naf: codeNaf,
+    created_at: createdAt,
+  }
+
   const [columnWidths, setColumnWidths] = useState<Record<ColumnField, number>>(
     Object.fromEntries(COLUMNS.map((c) => [c.field, c.defaultWidth])) as Record<ColumnField, number>
   )
@@ -65,13 +78,32 @@ export default function EntreprisesPage() {
   // Détecté juste après le POST : si le job est déjà "done"/"failed" à ce moment-là, le
   // traitement s'est fait de façon synchrone (FR-046) ; sinon il tourne en tâche de fond.
   const [ranInBackground, setRanInBackground] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const [enrichError, setEnrichError] = useState<string | null>(null)
+
+  function describeError(err: unknown, fallback: string): string {
+    return err instanceof ApiError ? err.message : fallback
+  }
 
   // Recherche/filtres/tri partagés entre la liste paginée et l'export CSV (FR-042) :
   // l'export doit toujours porter exactement sur ce que l'écran affiche/filtre.
-  const buildFilterParams = useCallback(() => {
+  // Fonction volontairement non mémoïsée (pas de useCallback) : ses dépendances sont
+  // dérivées de l'URL à chaque rendu, et la règle ESLint react-hooks/preserve-manual-
+  // memoization ne peut pas prouver leur stabilité — voir l'effet ci-dessous qui
+  // liste explicitement les champs primitifs à la place.
+  function buildFilterParams(): URLSearchParams {
     const params = new URLSearchParams({ sort_by: sortBy, sort_order: sortOrder })
     if (search) params.set("q", search)
-    for (const [field, value] of Object.entries(filters)) {
+    const currentFilters: TextFilters = {
+      siren_siret: sirenSiret,
+      ville,
+      tranche_effectif: trancheEffectif,
+      activite: activiteText,
+      code_naf: codeNaf,
+      created_at: createdAt,
+    }
+    for (const [field, value] of Object.entries(currentFilters)) {
       if (field === "tranche_effectif" && value === VIDE_SENTINEL) {
         params.set("tranche_effectif_vide", "true")
         continue
@@ -81,20 +113,24 @@ export default function EntreprisesPage() {
     }
     if (activiteVide) params.set("activite_vide", "true")
     return params
-  }, [sortBy, sortOrder, search, filters, activiteVide])
+  }
 
-  const load = useCallback(() => {
+  function load() {
     const params = buildFilterParams()
     params.set("page", String(page))
     params.set("size", "20")
     fetcher<PaginatedResponse<Entreprise>>(`/entreprises/?${params.toString()}`)
-      .then(setData)
-      .catch(() => undefined)
-  }, [fetcher, page, buildFilterParams])
+      .then((result) => {
+        setData(result)
+        setLoadError(null)
+      })
+      .catch((err) => setLoadError(describeError(err, "Impossible de charger les entreprises.")))
+  }
 
   useEffect(() => {
     load()
-  }, [load])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher, page, sortBy, sortOrder, search, sirenSiret, ville, trancheEffectif, activiteText, activiteVide, codeNaf, createdAt])
 
   function downloadBlob(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob)
@@ -107,11 +143,14 @@ export default function EntreprisesPage() {
 
   async function handleExport() {
     setExporting(true)
+    setExportError(null)
     try {
       const blob = await fetcher<Blob>(`/entreprises/export?${buildFilterParams().toString()}`, {
         responseType: "blob",
       })
       downloadBlob(blob, "entreprises.csv")
+    } catch (err) {
+      setExportError(describeError(err, "L'export a échoué."))
     } finally {
       setExporting(false)
     }
@@ -119,6 +158,7 @@ export default function EntreprisesPage() {
 
   async function handleExportDirigeants(complete: boolean) {
     setExportingDirigeants(complete ? "complete" : "minimal")
+    setExportError(null)
     try {
       const params = buildFilterParams()
       params.set("complete", String(complete))
@@ -126,6 +166,8 @@ export default function EntreprisesPage() {
         responseType: "blob",
       })
       downloadBlob(blob, complete ? "dirigeants.csv" : "dirigeants-minimal.csv")
+    } catch (err) {
+      setExportError(describeError(err, "L'export des dirigeants a échoué."))
     } finally {
       setExportingDirigeants(null)
     }
@@ -134,6 +176,7 @@ export default function EntreprisesPage() {
   async function handleBulkEnrich() {
     setEnriching(true)
     setEnrichmentErrors([])
+    setEnrichError(null)
     try {
       let job = await fetcher<EnrichmentJob>("/imports/dirigeants", { method: "POST" })
       setEnrichmentJob(job)
@@ -147,15 +190,15 @@ export default function EntreprisesPage() {
         setEnrichmentErrors(await fetcher<EnrichmentJobError[]>(`/imports/dirigeants/${job.id}/errors`))
       }
       load()
+    } catch (err) {
+      setEnrichError(describeError(err, "L'enrichissement en masse a échoué."))
     } finally {
       setEnriching(false)
     }
   }
 
   function handleSort(field: string, order: "asc" | "desc") {
-    setSortBy(field)
-    setSortOrder(order)
-    setPage(1)
+    update({ sort_by: field, sort_order: order, page: null })
   }
 
   function handleResize(field: string, width: number) {
@@ -163,13 +206,18 @@ export default function EntreprisesPage() {
   }
 
   function handleFilterChange(field: ColumnField, value: string) {
-    setPage(1)
     if (field === "nom") {
-      setSearch(value)
+      update({ q: value || null, page: null })
       return
     }
-    if (field === "activite" && activiteVide) setActiviteVide(false)
-    setFilters((prev) => ({ ...prev, [field]: value }))
+    if (field === "tranche_effectif") {
+      if (value === VIDE_SENTINEL) update({ tranche_effectif_vide: "true", tranche_effectif: null, page: null })
+      else update({ tranche_effectif: value || null, tranche_effectif_vide: null, page: null })
+      return
+    }
+    const patch: Record<string, string | null> = { [field]: value || null, page: null }
+    if (field === "activite" && activiteVide) patch.activite_vide = null
+    update(patch)
   }
 
   function filterValue(field: ColumnField): string {
@@ -209,6 +257,10 @@ export default function EntreprisesPage() {
           </Link>
         </div>
       </div>
+
+      {loadError && <p className="alert-error">{loadError}</p>}
+      {exportError && <p className="alert-error">{exportError}</p>}
+      {enrichError && <p className="alert-error">{enrichError}</p>}
 
       <div className="card overflow-x-auto">
         <table className="table-base table-fixed">
@@ -262,9 +314,13 @@ export default function EntreprisesPage() {
                           type="checkbox"
                           checked={activiteVide}
                           onChange={(e) => {
-                            setActiviteVide(e.target.checked)
-                            if (e.target.checked) setFilters((prev) => ({ ...prev, activite: "" }))
-                            setPage(1)
+                            const checked = e.target.checked
+                            const patch: Record<string, string | null> = {
+                              activite_vide: checked ? "true" : null,
+                              page: null,
+                            }
+                            if (checked) patch.activite = null
+                            update(patch)
                           }}
                         />
                         Non renseigné
@@ -352,7 +408,7 @@ export default function EntreprisesPage() {
       </div>
 
       {data && (
-        <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />
+        <Pagination page={data.page} pages={data.pages} total={data.total} onPage={(p) => update({ page: String(p) })} />
       )}
 
       {enrichmentJob && (

@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { ApiError } from "@/lib/api"
 import { sendContextTokenToExtension } from "@/lib/chrome-extension"
-import type { ContextTokenResponse, Dirigeant, Note } from "@/lib/types"
+import { TargetType, type ContextTokenResponse, type Dirigeant, type Note } from "@/lib/types"
 import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/Field"
 import { NotesList } from "@/components/features/NotesList"
+import { ListePickerModal } from "@/components/features/ListePickerModal"
 
 export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ id: string }> }>) {
   const { id } = use(params)
@@ -21,6 +22,12 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
   const [form, setForm] = useState({ nom: "", fonction: "", telephone: "", email: "" })
   const [accessDenied, setAccessDenied] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [extensionError, setExtensionError] = useState<string | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [addedToListe, setAddedToListe] = useState<string | null>(null)
 
   useEffect(() => {
     async function load() {
@@ -36,6 +43,7 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
         setNotes(await fetcher<Note[]>(`/dirigeants/${id}/notes`))
       } catch (err) {
         if (err instanceof ApiError && err.status === 403) setAccessDenied(true)
+        else setLoadError(err instanceof ApiError ? err.message : "Impossible de charger le dirigeant.")
       }
     }
     load()
@@ -44,6 +52,7 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSaving(true)
+    setSubmitError(null)
     try {
       const updated = await fetcher<Dirigeant>(`/dirigeants/${id}`, {
         method: "PATCH",
@@ -55,6 +64,8 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
         },
       })
       setDirigeant(updated)
+    } catch (err) {
+      setSubmitError(err instanceof ApiError ? err.message : "L'enregistrement a échoué.")
     } finally {
       setSaving(false)
     }
@@ -62,22 +73,34 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
 
   async function handleDelete() {
     if (!window.confirm(`Supprimer le dirigeant "${dirigeant?.nom}" ?`)) return
-    await fetcher(`/dirigeants/${id}`, { method: "DELETE" })
-    router.push(`/entreprises/${dirigeant?.entreprise_id}`)
+    setDeleteError(null)
+    try {
+      await fetcher(`/dirigeants/${id}`, { method: "DELETE" })
+      router.push(`/entreprises/${dirigeant?.entreprise_id}`)
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : "La suppression a échoué.")
+    }
   }
 
   async function handleFetchSupplementaryInfo() {
-    const { token } = await fetcher<ContextTokenResponse>("/extension/context-token", {
-      method: "POST",
-      body: { target_type: "dirigeant", target_id: Number(id) },
-    })
-    sendContextTokenToExtension(token)
-    window.open(`https://www.google.com/search?q=${encodeURIComponent(form.nom)}`, "_blank")
+    setExtensionError(null)
+    try {
+      const { token } = await fetcher<ContextTokenResponse>("/extension/context-token", {
+        method: "POST",
+        body: { target_type: "dirigeant", target_id: Number(id) },
+      })
+      sendContextTokenToExtension(token)
+      window.open(`https://www.google.com/search?q=${encodeURIComponent(form.nom)}`, "_blank")
+    } catch (err) {
+      setExtensionError(err instanceof ApiError ? err.message : "Impossible de générer le lien vers l'extension.")
+    }
   }
 
   if (accessDenied) {
     return <p className="alert-error">Accès refusé : vous n’êtes pas propriétaire de cette fiche.</p>
   }
+
+  if (loadError) return <p className="alert-error">{loadError}</p>
 
   if (!dirigeant) return <p className="text-sm text-gray-500">Chargement…</p>
 
@@ -90,8 +113,15 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
         </Link>
         <h1 className="text-xl font-semibold">{dirigeant.nom}</h1>
         </div>
-        <Button variant="danger" onClick={handleDelete}>Supprimer</Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={() => { setAddedToListe(null); setPickerOpen(true) }}>
+            Ajouter à une liste
+          </Button>
+          <Button variant="danger" onClick={handleDelete}>Supprimer</Button>
+        </div>
       </div>
+      {deleteError && <p className="alert-error">{deleteError}</p>}
+      {addedToListe && <p className="alert-success">Ajouté à la liste «&nbsp;{addedToListe}&nbsp;».</p>}
 
       <form onSubmit={handleSubmit} className="card grid max-w-md grid-cols-2 gap-4">
         <TextField
@@ -120,6 +150,7 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
           value={form.email}
           onChange={(e) => setForm({ ...form, email: e.target.value })}
         />
+        {submitError && <p className="alert-error col-span-2">{submitError}</p>}
         <div className="col-span-2">
           <Button type="submit" disabled={saving}>
             Enregistrer
@@ -134,6 +165,7 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
             Récupérer des informations supplémentaires
           </Button>
         </div>
+        {extensionError && <p className="alert-error">{extensionError}</p>}
         <NotesList
           notes={notes}
           targetType="dirigeant"
@@ -141,6 +173,18 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
           onChange={setNotes}
         />
       </section>
+
+      {pickerOpen && (
+        <ListePickerModal
+          cibleType={TargetType.DIRIGEANT}
+          cibleId={Number(id)}
+          onClose={() => setPickerOpen(false)}
+          onAdded={(nomListe) => {
+            setAddedToListe(nomListe)
+            setPickerOpen(false)
+          }}
+        />
+      )}
     </div>
   )
 }

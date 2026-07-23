@@ -100,9 +100,25 @@ async def _process_enrichment_job(
 
 
 async def _process_enrichment_job_in_background(job_id: int, entreprise_ids: list[int]) -> None:
-    """Ouvre sa propre session : la session de la requête est fermée quand ce code s'exécute."""
-    async with async_session_factory() as db:
-        await _process_enrichment_job(db, job_id, entreprise_ids)
+    """Ouvre sa propre session : la session de la requête est fermée quand ce code s'exécute.
+
+    NFR-007 : une exception inattendue ne doit jamais laisser le job bloqué en
+    "processing" indéfiniment — statut neutre qui masquerait un échec total à
+    l'utilisateur. Toute exception non gérée par `_process_enrichment_job` (les
+    échecs par entreprise via EnrichmentApiError sont déjà gérés à l'intérieur) fait
+    donc passer le job en "failed" explicitement, dans une session dédiée.
+    """
+    try:
+        async with async_session_factory() as db:
+            await _process_enrichment_job(db, job_id, entreprise_ids)
+    except Exception:
+        logger.exception("Enrichissement en masse en tâche de fond échoué job_id=%s", job_id)
+        async with async_session_factory() as db:
+            job = await db.get(EnrichmentJob, job_id)
+            if job and job.status != ImportStatus.DONE:
+                job.status = ImportStatus.FAILED
+                job.finished_at = datetime.now(UTC)
+                await db.commit()
 
 
 async def start_bulk_enrichment(

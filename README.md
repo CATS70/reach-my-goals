@@ -65,20 +65,26 @@ Voir `CODEBASE.md` pour la carte détaillée des modules et des flux métier (en
 
 ## Démarrage rapide (Docker)
 
+`docker-compose.yml` est un compose de **production** : aucun secret n'y est en dur (mot de passe PostgreSQL, `JWT_SECRET`, `ALLOWED_ORIGINS`...), tout est lu depuis un `.env` à la racine — `docker compose up` refuse explicitement de démarrer si une valeur requise manque.
+
 ```bash
-# 1. Copier les fichiers d'environnement
-cp backend/.env.example backend/.env
-cp frontend/.env.local.example frontend/.env.local
+# 1. Générer le fichier d'environnement (jamais commité)
+cp .env.example .env
+sed -i "s#^POSTGRES_PASSWORD=.*#POSTGRES_PASSWORD=$(openssl rand -base64 32)#" .env
+sed -i "s#^JWT_SECRET=.*#JWT_SECRET=$(openssl rand -base64 48)#" .env
+# puis éditer ALLOWED_ORIGINS, ENRICHMENT_API_KEY, NEXT_PUBLIC_* dans .env
 
 # 2. Lancer la stack complète (backend, frontend, base de données)
-docker compose up --build
+docker compose up -d --build
 ```
 
-- Backend : http://localhost:8000 (docs Swagger : http://localhost:8000/docs)
+- Backend : http://localhost:8000 (`/docs` désactivé — `DEBUG=false` en prod)
 - Frontend : http://localhost:3000
-- PostgreSQL : localhost:5434
+- PostgreSQL : accessible uniquement depuis le réseau interne Compose (pas de port publié vers l'hôte)
 
 Les migrations Alembic sont appliquées automatiquement au démarrage du conteneur backend (`entrypoint.sh`).
+
+**Développement local avec la base de données déjà existante** (port `5434`, non gérée par Compose) : créer un `docker-compose.dev.yml` local (non versionné, voir `.gitignore`) qui omet le service `db` et pointe `DATABASE_URL` vers `host.docker.internal:5434` — voir `spec-final.md` § Configuration environnement pour le détail dev/prod.
 
 ## Démarrage manuel (sans Docker)
 
@@ -152,13 +158,17 @@ npm run lint
 
 ## Compte administrateur
 
-Aucune auto-inscription n'est possible (FR-001) : le premier compte Admin doit être créé manuellement en base pour pouvoir ensuite créer les autres comptes via l'application.
+Aucune auto-inscription n'est possible (FR-001) : il faut un premier compte Admin pour pouvoir ensuite créer les autres comptes via l'application. Un script de bootstrap le crée en réutilisant le hashing de mot de passe de l'application (`app/cli.py`, Argon2 via `pwdlib`) — le mot de passe est saisi de façon interactive, jamais en argument de commande ni en dur :
 
-Exemple :
+```bash
+# Docker (prod ou dev)
+docker compose exec backend python -m app.cli --email admin@example.com --name Admin
 
-admin@example.com
+# Sans Docker
+cd backend && uv run python -m app.cli --email admin@example.com --name Admin
+```
 
-password123
+Idempotent : relancer la commande avec un email déjà existant n'a aucun effet (pas de doublon, pas d'écrasement du mot de passe).
 
 ## Structure du projet
 

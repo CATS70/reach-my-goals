@@ -1,8 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { ApiError } from "@/lib/api"
+import { useUrlUpdate } from "@/lib/useUrlListState"
 import { type DirigeantListItem, type PaginatedResponse } from "@/lib/types"
 import { Pagination } from "@/components/ui/Pagination"
 import { SortableHeader } from "@/components/ui/SortableHeader"
@@ -19,51 +22,76 @@ const COLUMNS: ReadonlyArray<{ field: ColumnField; label: string }> = [
 
 export default function DirigeantsPage() {
   const { fetcher } = useAuth()
+  const searchParams = useSearchParams()
+  const update = useUrlUpdate()
   const [data, setData] = useState<PaginatedResponse<DirigeantListItem> | null>(null)
-  const [filters, setFilters] = useState<Record<ColumnField, string>>({
-    nom: "",
-    fonction: "",
-    entreprise: "",
-    telephone: "",
-    email: "",
-  })
-  const [page, setPage] = useState(1)
-  const [sortBy, setSortBy] = useState("nom")
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc")
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const load = useCallback(() => {
+  // Source de vérité = URL (voir useUrlListState) : un retour navigateur depuis une
+  // fiche dirigeant/entreprise retrouve la liste dans son dernier état trié/filtré.
+  const nomFilter = searchParams.get("nom") ?? ""
+  const fonctionFilter = searchParams.get("fonction") ?? ""
+  const entrepriseFilter = searchParams.get("entreprise") ?? ""
+  const telephoneFilter = searchParams.get("telephone") ?? ""
+  const emailFilter = searchParams.get("email") ?? ""
+  const pageParam = Number(searchParams.get("page"))
+  const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1
+  const sortBy = searchParams.get("sort_by") ?? "nom"
+  const sortOrder = searchParams.get("sort_order") === "desc" ? "desc" : "asc"
+
+  const filters: Record<ColumnField, string> = {
+    nom: nomFilter,
+    fonction: fonctionFilter,
+    entreprise: entrepriseFilter,
+    telephone: telephoneFilter,
+    email: emailFilter,
+  }
+
+  // Fonction volontairement non mémoïsée : ses dépendances sont dérivées de l'URL à
+  // chaque rendu, incompatibles avec la mémoïsation manuelle (voir entreprises/page.tsx).
+  function load() {
     const params = new URLSearchParams({
       sort_by: sortBy,
       sort_order: sortOrder,
       page: String(page),
       size: "20",
     })
-    for (const [field, value] of Object.entries(filters)) {
+    const currentFilters: Record<ColumnField, string> = {
+      nom: nomFilter,
+      fonction: fonctionFilter,
+      entreprise: entrepriseFilter,
+      telephone: telephoneFilter,
+      email: emailFilter,
+    }
+    for (const [field, value] of Object.entries(currentFilters)) {
       if (value) params.set(field, value)
     }
     fetcher<PaginatedResponse<DirigeantListItem>>(`/dirigeants/?${params.toString()}`)
-      .then(setData)
-      .catch(() => undefined)
-  }, [fetcher, page, sortBy, sortOrder, filters])
+      .then((result) => {
+        setData(result)
+        setLoadError(null)
+      })
+      .catch((err) => setLoadError(err instanceof ApiError ? err.message : "Impossible de charger les dirigeants."))
+  }
 
   useEffect(() => {
     load()
-  }, [load])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetcher, page, sortBy, sortOrder, nomFilter, fonctionFilter, entrepriseFilter, telephoneFilter, emailFilter])
 
   function handleSort(field: string, order: "asc" | "desc") {
-    setSortBy(field)
-    setSortOrder(order)
-    setPage(1)
+    update({ sort_by: field, sort_order: order, page: null })
   }
 
   function handleFilterChange(field: ColumnField, value: string) {
-    setPage(1)
-    setFilters((prev) => ({ ...prev, [field]: value }))
+    update({ [field]: value || null, page: null })
   }
 
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">Dirigeants</h1>
+
+      {loadError && <p className="alert-error">{loadError}</p>}
 
       <div className="card overflow-x-auto">
         <table className="table-base table-fixed">
@@ -129,7 +157,7 @@ export default function DirigeantsPage() {
         </table>
       </div>
 
-      {data && <Pagination page={data.page} pages={data.pages} total={data.total} onPage={setPage} />}
+      {data && <Pagination page={data.page} pages={data.pages} total={data.total} onPage={(p) => update({ page: String(p) })} />}
     </div>
   )
 }

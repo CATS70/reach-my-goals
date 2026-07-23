@@ -1,62 +1,84 @@
-# Compose de DÉVELOPPEMENT LOCAL uniquement — ne jamais réutiliser tel quel en
-# staging/production :
-#   - `backend.environment.DEBUG=true` active /docs et l'écho SQL (voir core/settings.py)
-#   - `db` utilise des identifiants par défaut (postgres/postgres)
-# Un déploiement staging/prod doit surcharger ces valeurs via un fichier compose
-# dédié (ex. docker-compose.prod.yml) ou les variables d'environnement du déploiement.
+# Compose de PRODUCTION.
+#
+# Aucune valeur sensible n'est en dur : POSTGRES_PASSWORD, JWT_SECRET,
+# ALLOWED_ORIGINS, ENRICHMENT_API_URL/KEY et les NEXT_PUBLIC_* sont lues depuis un
+# fichier .env à la racine (non versionné, voir .gitignore) via la substitution de
+# variables de Docker Compose — jamais codées en dur ici. Un `${VAR:?message}` fait
+# échouer `docker compose up` explicitement si la variable est absente, plutôt que
+# de démarrer silencieusement avec une valeur par défaut inappropriée pour un secret.
+#
+# .env fixe aussi COMPOSE_PROJECT_NAME (variable spéciale lue automatiquement par
+# la CLI Compose, pas une substitution ${...} de ce fichier) : sans elle, le
+# volume `postgres_data` serait préfixé selon le nom du dossier courant, ce qui
+# ferait pointer `docker compose up` vers un volume différent (donc vide) si le
+# dépôt est un jour cloné/renommé différemment ou lancé depuis un autre chemin.
+#
+#   cp .env.example .env
+#   sed -i "s#^POSTGRES_PASSWORD=.*#POSTGRES_PASSWORD=$(openssl rand -base64 32)#" .env
+#   sed -i "s#^JWT_SECRET=.*#JWT_SECRET=$(openssl rand -base64 48)#" .env
+#   # puis éditer ALLOWED_ORIGINS, ENRICHMENT_API_KEY, NEXT_PUBLIC_* dans .env
+#   docker compose up -d --build
+#
+# Pour le développement local avec la base de données déjà existante (port 5434,
+# non gérée par Compose), voir docker-compose.dev.yml (non versionné — voir
+# spec-final.md § Configuration environnement : dev = base existante, prod =
+# nouvelle instance sur le port standard 5432 utilisé ci-dessous).
 #
 # SÉCURITÉ — taille d'upload CSV (MAX_UPLOAD_SIZE_BYTES, voir backend/.env.example) :
 # le contrôle applicatif dans `api/imports.py` (header Content-Length) est une
 # vérification best-effort, pas une garantie — un client peut l'omettre ou mentir, et
 # FastAPI/python-multipart aura de toute façon déjà bufferisé le fichier entier en
-# mémoire avant que ce contrôle ne s'exécute. Il n'existe donc PAS de véritable
-# limite de taille tant qu'aucune limite n'est imposée en amont de l'application.
-# Derrière un reverse proxy en production, configurer explicitement une limite de
-# taille de requête (ex. `client_max_body_size` sur nginx, équivalent sur Traefik/
-# autre) cohérente avec MAX_UPLOAD_SIZE_BYTES — audit de sécurité du 2026-07-16.
+# mémoire avant que ce contrôle ne s'exécute. Configurer explicitement une limite de
+# taille de requête en amont (ex. `client_max_body_size` sur un reverse proxy nginx/
+# Traefik), cohérente avec MAX_UPLOAD_SIZE_BYTES — audit de sécurité du 2026-07-16.
 services:
   backend:
     build:
       context: ./backend
-      target: builder
-    volumes:
-      - ./backend:/app
+      target: runtime
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis dans .env}@db:5432/${POSTGRES_DB:-reach_my_goals}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET requis dans .env (valeur aléatoire d'au moins 32 caractères)}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS requis dans .env (origine(s) exacte(s) du frontend)}
+      ENRICHMENT_API_URL: ${ENRICHMENT_API_URL:?ENRICHMENT_API_URL requis dans .env}
+      ENRICHMENT_API_KEY: ${ENRICHMENT_API_KEY:-}
+      COOKIE_SECURE: "true"
+      DEBUG: "false"
     ports:
       - "8000:8000"
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/reach_my_goals
-      - DEBUG=true
-    env_file: ./backend/.env
     depends_on:
       db:
         condition: service_healthy
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   frontend:
     build:
       context: ./frontend
-      target: deps
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
+      target: runtime
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL requis dans .env}
+        NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Reach My Goals}
+        NEXT_PUBLIC_EXTENSION_ID: ${NEXT_PUBLIC_EXTENSION_ID:-}
+    restart: unless-stopped
     ports:
       - "3000:3000"
-    environment:
-      - API_URL=http://backend:8000
-    command: pnpm dev
+    depends_on:
+      - backend
 
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: reach_my_goals
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis dans .env}
+      POSTGRES_DB: ${POSTGRES_DB:-reach_my_goals}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5434:5432"
+    # Pas de port publié vers l'hôte : seul le réseau interne Compose (le service
+    # `backend`) y accède, réduisant la surface d'attaque exposée. Pour un accès
+    # ponctuel (psql, dump...), utiliser `docker compose exec db psql -U ...`.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 5s
       timeout: 5s
       retries: 5

@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
 from app.domain.enums.user_role import UserRole
+from app.models.liste import Liste
 from app.models.objectif import Objectif
 from app.models.tache import Tache
 from app.models.user import User
@@ -17,6 +18,9 @@ _SORT_COLUMNS = {
     "priorite": Objectif.priorite,
     "date_cible": Objectif.date_cible,
     "created_at": Objectif.created_at,
+    # id : seule colonne garantie sans doublon, pour une pagination déterministe
+    # (ex. "Tout sélectionner" avant transfert de propriété) — voir entreprise_service.
+    "id": Objectif.id,
 }
 
 
@@ -63,8 +67,9 @@ async def list_objectifs(
 
 
 async def delete_objectif(db: AsyncSession, objectif: Objectif) -> None:
-    """Supprime un objectif et dé-rattache ses tâches liées (sans les supprimer)."""
+    """Supprime un objectif et dé-rattache ses tâches et listes liées (sans les supprimer)."""
     await db.execute(update(Tache).where(Tache.objectif_id == objectif.id).values(objectif_id=None))
+    await db.execute(update(Liste).where(Liste.objectif_id == objectif.id).values(objectif_id=None))
     await db.delete(objectif)
     await db.commit()
 

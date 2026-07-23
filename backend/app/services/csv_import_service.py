@@ -177,9 +177,25 @@ async def _process_import(
 async def _process_import_in_background(
     job_id: int, file: UploadFile, mapping: dict[str, str], delimiter: str, owner_id: int
 ) -> None:
-    """Ouvre sa propre session : la session de la requête est fermée quand ce code s'exécute."""
-    async with async_session_factory() as db:
-        await _process_import(db, job_id, file, mapping, delimiter, owner_id)
+    """Ouvre sa propre session : la session de la requête est fermée quand ce code s'exécute.
+
+    NFR-007 : une exception inattendue (ex. perte de connexion DB) ne doit jamais
+    laisser le job bloqué en "processing" indéfiniment — statut neutre qui masquerait
+    un échec total à l'utilisateur. Toute exception non gérée par `_process_import`
+    fait donc passer le job en "failed" explicitement, dans une session dédiée
+    (la session ayant servi au traitement a pu être invalidée par l'exception).
+    """
+    try:
+        async with async_session_factory() as db:
+            await _process_import(db, job_id, file, mapping, delimiter, owner_id)
+    except Exception:
+        logger.exception("Import CSV en tâche de fond échoué job_id=%s", job_id)
+        async with async_session_factory() as db:
+            job = await db.get(ImportJob, job_id)
+            if job and job.status != ImportStatus.DONE:
+                job.status = ImportStatus.FAILED
+                job.finished_at = datetime.now(UTC)
+                await db.commit()
 
 
 async def start_import(

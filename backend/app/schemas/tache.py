@@ -42,3 +42,14 @@ class TacheResponse(BaseModel):
     owner_id: int
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class TacheListItem(TacheResponse):
+    """Élément de la vue liste des tâches (FR-035, FR-036) : ajoute les noms de
+    l'entreprise et de l'objectif rattachés, absents de TacheResponse (contrat
+    inchangé pour la fiche tâche). `None` si le rattachement correspondant est vide."""
+
+    entreprise_nom: str | None = None
+    objectif_titre: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)

@@ -4,14 +4,14 @@ from app.api.deps import DB, CurrentUser
 from app.domain.enums.priorite import Priorite
 from app.domain.enums.statut import Statut
 from app.schemas.pagination import PaginatedResponse, PaginationParams
-from app.schemas.tache import TacheCreate, TacheResponse, TacheUpdate
+from app.schemas.tache import TacheCreate, TacheListItem, TacheResponse, TacheUpdate
 from app.services import tache_service
 from app.services.authorization import check_owner_or_admin
 
 router = APIRouter(prefix="/taches", tags=["taches"])
 
 
-@router.get("/", response_model=PaginatedResponse[TacheResponse])
+@router.get("/", response_model=PaginatedResponse[TacheListItem])
 async def list_taches(
     db: DB,
     current_user: CurrentUser,
@@ -20,7 +20,7 @@ async def list_taches(
     priorite: Priorite | None = None,
     objectif_id: int | None = None,
     entreprise_id: int | None = None,
-) -> PaginatedResponse[TacheResponse]:
+) -> PaginatedResponse[TacheListItem]:
     """Liste paginée et triable des tâches (FR-035, FR-036)."""
     return await tache_service.list_taches(
         db, current_user, pagination, statut, priorite, objectif_id, entreprise_id
