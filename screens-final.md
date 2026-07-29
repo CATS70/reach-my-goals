@@ -3,7 +3,7 @@
 ## Layout général
 - Présence : sur tous les écrans authentifiés, sauf Connexion (`/login`).
 - Header : bandeau horizontal en haut, pleine largeur. Logo/nom de l'application à gauche ; à droite, nom de l'utilisateur connecté + son rôle, et bouton "Déconnexion".
-- Barre de navigation : sidebar verticale fixe à gauche, sous le header. Liens : Tableau de bord, Entreprises, Dirigeants, Tâches, Objectifs, Listes — visibles pour Utilisateur et Admin. Lien supplémentaire "Utilisateurs" visible uniquement pour Admin, menant à `/admin/utilisateurs`.
+- Barre de navigation : sidebar verticale fixe à gauche, sous le header. Liens : Tableau de bord, Entreprises, Dirigeants, Tâches, Objectifs, Listes — visibles pour Utilisateur et Admin. Lien "Calendrier" (FR-077) ouvrant Google Calendar dans un nouvel onglet — pas un écran interne de l'application. Lien supplémentaire "Utilisateurs" visible uniquement pour Admin, menant à `/admin/utilisateurs`.
 - Zone de contenu : à droite de la sidebar, sous le header — affiche l'écran actif.
 - Comportement : le lien de la sidebar correspondant à l'écran actif est mis en surbrillance.
 
@@ -37,18 +37,18 @@
 ## Fiche entreprise
 - Route : `/entreprises/[id]`
 - Rôle(s) : Utilisateur propriétaire, Admin
-- FR-xxx couvertes : FR-003, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-018, FR-048, FR-049, FR-050, FR-052, FR-053, FR-056, FR-057, FR-058, FR-062, FR-063, FR-067, FR-068, FR-069
+- FR-xxx couvertes : FR-003, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-018, FR-048, FR-049, FR-050, FR-052, FR-053, FR-056, FR-057, FR-058, FR-062, FR-063, FR-067, FR-068, FR-069, FR-076
 - Objectif : Consulter/modifier une entreprise, ses dirigeants, ses notes et ses tâches liées.
-- Éléments clés : formulaire d'édition (nom, SIREN/SIRET, adresse, téléphone, site web — FR-062/FR-063) ; bouton "Récupérer les dirigeants" (spinner pendant l'appel, message de succès/erreur ; inclut les dirigeants retrouvés indirectement via une société dirigeante, marqués d'un "*" en fin de nom, FR-048/FR-049) ; liste des dirigeants liés (lien vers leur fiche) avec bouton "Ajouter un dirigeant" ; bouton "Récupérer des informations supplémentaires" (génère un JWT de contexte contenant le nom de l'entreprise, le transmet à l'extension Chrome, puis ouvre un nouvel onglet de recherche — FR-050, FR-052, FR-053) ; bouton "Ajouter à une liste" ouvrant une modale de sélection de liste (recherche par nom, tri, pagination, création d'une nouvelle liste directement depuis cette modale, FR-067/FR-068) — message d'erreur explicite si l'entreprise est déjà dans la liste choisie (FR-069) ; liste horodatée des notes, créable/modifiable/supprimable par son créateur ou un Admin (FR-056 à FR-058, affiche l'URL source si la note vient de l'extension) ; liste des tâches liées à l'entreprise.
+- Éléments clés : formulaire d'édition (nom, SIREN/SIRET, adresse, téléphone, site web — FR-062/FR-063) ; bouton "Créer un rendez-vous" ouvrant Google Calendar dans un nouvel onglet, objet et lieu pré-remplis avec le nom et l'adresse de l'entreprise (FR-076) ; bouton "Récupérer les dirigeants" (spinner pendant l'appel, message de succès/erreur ; inclut les dirigeants retrouvés indirectement via une société dirigeante, marqués d'un "*" en fin de nom, FR-048/FR-049) ; liste des dirigeants liés (lien vers leur fiche) avec bouton "Ajouter un dirigeant" ; bouton "Récupérer des informations supplémentaires" (génère un JWT de contexte contenant le nom de l'entreprise, le transmet à l'extension Chrome, puis ouvre un nouvel onglet de recherche — FR-050, FR-052, FR-053) ; bouton "Ajouter à une liste" ouvrant une modale de sélection de liste (recherche par nom, tri, pagination, création d'une nouvelle liste directement depuis cette modale, FR-067/FR-068) — message d'erreur explicite si l'entreprise est déjà dans la liste choisie (FR-069) ; liste horodatée des notes, créable/modifiable/supprimable par son créateur ou un Admin (FR-056 à FR-058, affiche l'URL source si la note vient de l'extension) ; liste des tâches liées à l'entreprise.
 - Navigation : depuis Liste des entreprises ; vers Fiche dirigeant ; vers Liste des tâches (filtrée par entreprise).
 - États particuliers : EC-001 (SIREN/SIRET invalide → message de validation avant enregistrement) ; accès refusé si l'utilisateur n'est pas propriétaire et n'est pas Admin (AC-002) ; message d'erreur si l'enrichissement échoue après réessais (AC-005).
 
 ## Fiche dirigeant
 - Route : `/dirigeants/[id]`
 - Rôle(s) : Utilisateur propriétaire de l'entreprise rattachée, Admin
-- FR-xxx couvertes : FR-003, FR-007, FR-051, FR-052, FR-053, FR-056, FR-057, FR-058, FR-067, FR-068, FR-069
+- FR-xxx couvertes : FR-003, FR-007, FR-051, FR-052, FR-053, FR-056, FR-057, FR-058, FR-067, FR-068, FR-069, FR-076
 - Objectif : Consulter/modifier un dirigeant et ses notes.
-- Éléments clés : formulaire (nom, fonction) ; bouton "Récupérer des informations supplémentaires" (même mécanisme de JWT de contexte que la fiche entreprise, FR-051 à FR-053) ; bouton "Ajouter à une liste" (même modale de sélection/création que sur la fiche entreprise, FR-067 à FR-069) ; liste horodatée des notes, créable/modifiable/supprimable par son créateur ou un Admin (FR-056 à FR-058, affiche l'URL source si la note vient de l'extension).
+- Éléments clés : formulaire (nom, fonction) ; bouton "Créer un rendez-vous" ouvrant Google Calendar dans un nouvel onglet, objet pré-rempli avec le nom du dirigeant, lieu pré-rempli avec l'adresse de son entreprise (FR-076) ; bouton "Récupérer des informations supplémentaires" (même mécanisme de JWT de contexte que la fiche entreprise, FR-051 à FR-053) ; bouton "Ajouter à une liste" (même modale de sélection/création que sur la fiche entreprise, FR-067 à FR-069) ; liste horodatée des notes, créable/modifiable/supprimable par son créateur ou un Admin (FR-056 à FR-058, affiche l'URL source si la note vient de l'extension).
 - Navigation : depuis Fiche entreprise ; retour vers Fiche entreprise.
 - États particuliers : accès refusé si l'utilisateur n'est pas propriétaire de l'entreprise rattachée et n'est pas Admin.
 
@@ -211,3 +211,5 @@
 | FR-073 | Liste des listes, Fiche objectif | ✅ |
 | FR-074 | Fiche liste | ✅ |
 | FR-075 | Liste des entreprises, Liste des dirigeants, Liste des tâches, Liste des objectifs, Liste des listes | ✅ |
+| FR-076 | Fiche entreprise, Fiche dirigeant | ✅ |
+| FR-077 | Layout général (sidebar) | ✅ |

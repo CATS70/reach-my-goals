@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { ApiError } from "@/lib/api"
 import { sendContextTokenToExtension } from "@/lib/chrome-extension"
-import { TargetType, type ContextTokenResponse, type Dirigeant, type Note } from "@/lib/types"
+import { formatAdresseComplete, openGoogleCalendarCreate } from "@/lib/googleCalendar"
+import { TargetType, type ContextTokenResponse, type Dirigeant, type Entreprise, type Note } from "@/lib/types"
 import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/Field"
 import { NotesList } from "@/components/features/NotesList"
@@ -18,6 +19,7 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
   const router = useRouter()
 
   const [dirigeant, setDirigeant] = useState<Dirigeant | null>(null)
+  const [entreprise, setEntreprise] = useState<Entreprise | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
   const [form, setForm] = useState({ nom: "", fonction: "", telephone: "", email: "" })
   const [accessDenied, setAccessDenied] = useState(false)
@@ -40,6 +42,7 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
           telephone: data.telephone ?? "",
           email: data.email ?? "",
         })
+        setEntreprise(await fetcher<Entreprise>(`/entreprises/${data.entreprise_id}`))
         setNotes(await fetcher<Note[]>(`/dirigeants/${id}/notes`))
       } catch (err) {
         if (err instanceof ApiError && err.status === 403) setAccessDenied(true)
@@ -96,6 +99,14 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
     }
   }
 
+  function handleCreateRdv() {
+    if (!dirigeant) return
+    openGoogleCalendarCreate({
+      text: `Rdv avec ${dirigeant.nom}`,
+      location: entreprise ? formatAdresseComplete(entreprise) : null,
+    })
+  }
+
   if (accessDenied) {
     return <p className="alert-error">Accès refusé : vous n’êtes pas propriétaire de cette fiche.</p>
   }
@@ -114,6 +125,9 @@ export default function DirigeantPage({ params }: Readonly<{ params: Promise<{ i
         <h1 className="text-xl font-semibold">{dirigeant.nom}</h1>
         </div>
         <div className="flex gap-2">
+          <Button variant="secondary" onClick={handleCreateRdv}>
+            Créer un rendez-vous ↗
+          </Button>
           <Button variant="secondary" onClick={() => { setAddedToListe(null); setPickerOpen(true) }}>
             Ajouter à une liste
           </Button>

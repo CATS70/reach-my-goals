@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { useEffect } from "react"
 import { useAuth } from "@/lib/auth-context"
 import { UserRole } from "@/lib/types"
+import { openGoogleCalendarHome } from "@/lib/googleCalendar"
 import { NotificationBell } from "@/components/features/NotificationBell"
 
 const NAV_LINKS = [
@@ -56,6 +57,13 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               {link.label}
             </Link>
           ))}
+          <button
+            type="button"
+            onClick={openGoogleCalendarHome}
+            className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-slate-700"
+          >
+            Calendrier ↗
+          </button>
           {user.role === UserRole.ADMIN && (
             <Link
               href="/admin/utilisateurs"

@@ -96,6 +96,10 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - FR-036: Le système DOIT permettre de trier chaque liste par n'importe quelle colonne affichée, en ordre croissant ou décroissant, via les en-têtes de colonnes cliquables.
 - FR-075: Le système DOIT afficher chaque liste triable (entreprises, dirigeants, tâches, objectifs, listes), à l'ouverture de l'écran et avant toute action de tri explicite de l'utilisateur, triée par ordre alphabétique croissant sur sa colonne de nom/titre (nom pour entreprises/dirigeants/listes, titre pour tâches/objectifs).
 
+### Intégration Google Calendar
+- FR-076: Le système DOIT proposer, sur la fiche entreprise et sur la fiche dirigeant, un bouton "Créer un rendez-vous" qui ouvre Google Calendar dans un nouvel onglet avec un événement pré-rempli : objet ("Rdv Entreprise {nom de l'entreprise}" ou "Rdv avec {nom du dirigeant}"), lieu (adresse, code postal et ville de l'entreprise — celle du dirigeant pour la fiche dirigeant), et une date/heure de départ égale à l'instant du clic (durée par défaut 1h) ; la date/heure reste entièrement modifiable par l'utilisateur sur l'interface Google avant enregistrement.
+- FR-077: Le système DOIT proposer, dans le menu de navigation latéral, un lien "Calendrier" ouvrant Google Calendar (calendar.google.com) dans un nouvel onglet.
+
 ### Listes d'entreprises et de dirigeants
 - FR-065: Le système DOIT permettre de créer une liste nommée pouvant contenir des entreprises et/ou des dirigeants.
 - FR-066: Le système DOIT permettre de rattacher une liste à au plus un objectif (rattachement optionnel).
@@ -150,6 +154,8 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - AC-026: Given une liste rattachée à un objectif A et contenant des éléments, When l'utilisateur la duplique vers un objectif B, Then une nouvelle liste contenant les mêmes éléments est créée et rattachée à l'objectif B, sans modifier la liste originale.
 - AC-027: Given une liste contenant déjà une entreprise, When l'utilisateur tente de l'ajouter une seconde fois à la même liste, Then l'ajout est refusé avec un message explicite et aucun doublon n'est créé.
 - AC-028: Given un écran de liste triable (entreprises, dirigeants, tâches, objectifs, listes), When l'utilisateur ouvre l'écran sans avoir cliqué sur un en-tête de colonne, Then les éléments apparaissent triés par ordre alphabétique croissant sur le nom/titre.
+- AC-029: Given une fiche entreprise avec une adresse renseignée, When l'utilisateur clique sur "Créer un rendez-vous", Then un nouvel onglet Google Calendar s'ouvre avec l'objet "Rdv Entreprise {nom}" et le lieu pré-rempli avec l'adresse de l'entreprise.
+- AC-030: Given une fiche dirigeant, When l'utilisateur clique sur "Créer un rendez-vous", Then un nouvel onglet Google Calendar s'ouvre avec l'objet "Rdv avec {nom du dirigeant}" et le lieu pré-rempli avec l'adresse de l'entreprise à laquelle le dirigeant est rattaché.
 
 ## Edge cases
 - EC-001: Que se passe-t-il si le SIREN/SIRET saisi sur une fiche entreprise n'est pas valide (format incorrect) ? → Le système DOIT rejeter la saisie avec un message de validation avant enregistrement.
@@ -170,6 +176,7 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - EC-016: Que se passe-t-il si `url_source` (contenu envoyé par l'extension) n'est pas une URL http(s) (ex. "javascript:...") ? → Le système DOIT rejeter la requête (422) sans créer de note (protection contre l'injection de script via le lien affiché sur la fiche).
 - EC-017: Que se passe-t-il si l'utilisateur tente d'ajouter à une liste une entreprise ou un dirigeant auquel il n'a pas accès ? → Le système DOIT refuser l'action (403), cohérent avec FR-003 (FR-072).
 - EC-018: Que se passe-t-il si l'objectif rattaché à une liste est supprimé ? → La liste n'est pas supprimée ; son rattachement est simplement retiré (objectif_id à vide), comme pour les tâches (FR-021, FR-071).
+- EC-019: Que se passe-t-il si l'entreprise n'a ni adresse, ni code postal, ni ville renseignés lors de la création d'un rendez-vous ? → Le paramètre lieu de l'URL Google Calendar est omis (champ laissé vide, modifiable directement sur l'interface Google), sans erreur (FR-076).
 
 ## Critères de succès
 - Un Admin peut créer un compte et transférer la propriété d'entités entre utilisateurs sans intervention technique.
@@ -203,6 +210,7 @@ CRM permettant à une équipe de gérer des fiches entreprises et leurs dirigean
 - Le rapport d'import (FR-032) est affiché à l'écran avec le détail des lignes rejetées ; le format exact (export téléchargeable) est laissé à l'implémentation.
 - Le nombre de tentatives de réessai pour l'API tierce d'enrichissement est fixé à 3 avec backoff exponentiel, configurable via variable d'environnement.
 - Les champs optionnels des entités (adresse, description, dates) suivent les conventions standard du blueprint CRM sans validation métier spécifique au-delà des types.
+- L'intégration Google Calendar (FR-076, FR-077) repose sur le paramètre `action=TEMPLATE` de l'URL `calendar.google.com/calendar/render`, un mécanisme non documenté officiellement par Google mais stable et largement utilisé pour pré-remplir un événement ; aucune authentification applicative (OAuth) n'est requise, l'utilisateur doit simplement être déjà connecté à son compte Google dans le navigateur.
 
 ## Configuration environnement
 - Venv Python : `.venv` (à créer)

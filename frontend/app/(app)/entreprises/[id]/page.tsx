@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { ApiError } from "@/lib/api"
 import { sendContextTokenToExtension } from "@/lib/chrome-extension"
+import { formatAdresseComplete, openGoogleCalendarCreate } from "@/lib/googleCalendar"
 import { TargetType, type ContextTokenResponse, type Dirigeant, type Entreprise, type Note, type Tache } from "@/lib/types"
 import { TRANCHES_EFFECTIF } from "@/lib/tranche-effectif"
 import { Button } from "@/components/ui/Button"
@@ -194,6 +195,14 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
     }
   }
 
+  function handleCreateRdv() {
+    if (!entreprise) return
+    openGoogleCalendarCreate({
+      text: `Rdv Entreprise ${entreprise.nom}`,
+      location: formatAdresseComplete(entreprise),
+    })
+  }
+
   if (accessDenied) {
     return <p className="alert-error">Accès refusé : vous n’êtes pas propriétaire de cette fiche.</p>
   }
@@ -205,6 +214,9 @@ export default function EntreprisePage({ params }: Readonly<{ params: Promise<{ 
         <h1 className="text-xl font-semibold">{isNew ? "Nouvelle entreprise" : entreprise?.nom ?? "…"}</h1>
         {!isNew && (
           <div className="flex gap-2">
+            <Button variant="secondary" onClick={handleCreateRdv}>
+              Créer un rendez-vous ↗
+            </Button>
             <Button variant="secondary" onClick={() => { setAddedToListe(null); setPickerOpen(true) }}>
               Ajouter à une liste
             </Button>
